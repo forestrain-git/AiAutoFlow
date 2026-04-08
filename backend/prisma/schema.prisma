@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String
+  role      Role     @default(USER)
+  password  String   // hashed
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workflows     Workflow[]
+  credentials   Credential[]
+  apiKeys       ApiKey[]
+}
+
+model Workflow {
+  id          String            @id @default(uuid())
+  name        String
+  description String?
+  status      WorkflowStatus    @default(DRAFT)
+  triggerType TriggerType       @default(MANUAL)
+  triggerConfig Json            @default("{}")
+  nodes       Json              // Node[] array
+  edges       Json              // Edge[] array
+  version     Int               @default(1)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  deletedAt   DateTime?
+
+  ownerId     String
+  owner       User              @relation(fields: [ownerId], references: [id])
+  executions  WorkflowExecution[]
+  schedules   WorkflowSchedule[]
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model WorkflowExecution {
+  id          String              @id @default(uuid())
+  workflowId  String
+  status      ExecutionStatus     @default(PENDING)
+  triggeredBy TriggerSource       @default(MANUAL)
+  input       Json?
+  output      Json?
+  error       String?
+  nodeResults Json                // ExecutionNodeResult[]
+  startedAt   DateTime            @default(now())
+  completedAt DateTime?
+  duration    Int?                // milliseconds
+
+  workflow    Workflow            @relation(fields: [workflowId], references: [id])
+  logs        ExecutionLog[]
+
+  @@index([workflowId])
+  @@index([status])
+  @@index([startedAt])
+}
+
+model ExecutionLog {
+  id          String   @id @default(uuid())
+  executionId String
+  nodeId      String
+  level       LogLevel
+  message     String
+  metadata    Json?
+  timestamp   DateTime @default(now())
+
+  execution   WorkflowExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId])
+  @@index([timestamp])
+}
+
+model WorkflowSchedule {
+  id          String    @id @default(uuid())
+  workflowId  String
+  expression  String    // cron expression
+  timezone    String    @default("Asia/Shanghai")
+  isActive    Boolean   @default(true)
+  lastRunAt   DateTime?
+  nextRunAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  workflow    Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId])
+  @@index([isActive, nextRunAt])
+}
+
+model Credential {
+  id        String   @id @default(uuid())
+  name      String
+  type      CredentialType
+  value     String   // encrypted
+  iv        String   // initialization vector for encryption
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([type])
+}
+
+model ApiKey {
+  id        String   @id @default(uuid())
+  name      String
+  key       String   @unique
+  lastUsedAt DateTime?
+  expiresAt DateTime?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([key])
+}
+
+enum Role {
+  ADMIN
+  EDITOR
+  USER
+  VIEWER
+}
+
+enum WorkflowStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum TriggerType {
+  MANUAL
+  SCHEDULE
+  WEBHOOK
+  API
+}
+
+enum ExecutionStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  CANCELLED
+  TIMEOUT
+}
+
+enum TriggerSource {
+  MANUAL
+  SCHEDULE
+  WEBHOOK
+  API
+}
+
+enum LogLevel {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+}
+
+enum CredentialType {
+  HTTP_HEADER
+  DATABASE
+  API_KEY
+  OAUTH_TOKEN
+  SMTP
+}
